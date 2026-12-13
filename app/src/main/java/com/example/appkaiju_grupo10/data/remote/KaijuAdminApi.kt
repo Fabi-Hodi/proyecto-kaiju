@@ -1,6 +1,7 @@
 package com.example.appkaiju_grupo10.data.remote
 
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PUT
@@ -18,19 +19,28 @@ data class ActualizarUsuarioRequest(
     val permisoReportes: Boolean
 )
 
-// ----- Endpoints protegidos (/api/v1/kaiju/admin/...) -----
+//  Endpoints protegidos (/api/v1/kaiju/admin/...)
 // @Header("Authorization"): cada llamada lleva "Bearer <token>" del admin que inició sesión
 interface KaijuAdminApi {
 
+    // GET: listar usuarios
     @GET("api/v1/kaiju/admin/usuarios")
     suspend fun listarUsuarios(
         @Header("Authorization") token: String
     ): List<UsuarioKaijuResponse>
 
+    // PUT: editar un usuario
     @PUT("api/v1/kaiju/admin/usuarios/{id}")
     suspend fun actualizarUsuario(
         @Header("Authorization") token: String,
         @Path("id") id: Long,
         @Body request: ActualizarUsuarioRequest
     ): UsuarioKaijuResponse
+
+    // NUEVO - DELETE: eliminar un usuario. El backend responde 204 (sin cuerpo), por eso devuelve Unit
+    @DELETE("api/v1/kaiju/admin/usuarios/{id}")
+    suspend fun eliminarUsuario(
+        @Header("Authorization") token: String,
+        @Path("id") id: Long
+    )
 }

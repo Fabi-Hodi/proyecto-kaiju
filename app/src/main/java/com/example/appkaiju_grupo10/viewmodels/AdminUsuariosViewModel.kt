@@ -45,9 +45,10 @@ class AdminUsuariosViewModel(
     }
 }
 
-// ----- EDITAR un usuario (pantalla Editar usuario) -----
+// ----- EDITAR / ELIMINAR un usuario (pantalla Editar usuario) -----
 sealed class ResultadoEdicion {
     data object Guardado : ResultadoEdicion()
+    data object Eliminado : ResultadoEdicion()                 // NUEVO
     data class Error(val mensaje: String) : ResultadoEdicion()
 }
 
@@ -66,6 +67,10 @@ class EditarUsuarioViewModel(
 
     private val _guardando = MutableStateFlow(false)
     val guardando: StateFlow<Boolean> = _guardando.asStateFlow()
+
+    // NUEVO: true mientras se espera la respuesta del DELETE
+    private val _eliminando = MutableStateFlow(false)
+    val eliminando: StateFlow<Boolean> = _eliminando.asStateFlow()
 
     private val _resultado = MutableStateFlow<ResultadoEdicion?>(null)
     val resultado: StateFlow<ResultadoEdicion?> = _resultado.asStateFlow()
@@ -91,7 +96,7 @@ class EditarUsuarioViewModel(
 
     fun guardar(id: Long, nombre: String, email: String, rol: Rol, activo: Boolean, permisos: Permisos) {
         viewModelScope.launch {
-            if (_guardando.value) return@launch
+            if (_guardando.value || _eliminando.value) return@launch
             _guardando.value = true
             _resultado.value = null
             try {
@@ -104,6 +109,26 @@ class EditarUsuarioViewModel(
                 _resultado.value = ResultadoEdicion.Error("No se pudieron guardar los cambios")
             } finally {
                 _guardando.value = false
+            }
+        }
+    }
+
+    // eliminar el usuario en el backend
+    fun eliminar(id: Long) {
+        viewModelScope.launch {
+            if (_guardando.value || _eliminando.value) return@launch
+            _eliminando.value = true
+            _resultado.value = null
+            try {
+                repository.eliminar(id)
+                _resultado.value = ResultadoEdicion.Eliminado
+            } catch (e: AuthException) {
+                // ej: "No puedes eliminar tu propia cuenta" o "No se pudo conectar con el servidor..."
+                _resultado.value = ResultadoEdicion.Error(e.message ?: "No se pudo eliminar el usuario")
+            } catch (e: Exception) {
+                _resultado.value = ResultadoEdicion.Error("No se pudo eliminar el usuario")
+            } finally {
+                _eliminando.value = false
             }
         }
     }

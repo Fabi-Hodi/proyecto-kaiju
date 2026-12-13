@@ -44,4 +44,10 @@ class UsuariosAdminRepository(
                 )
             )
         }
+
+    //  eliminar. Si el backend lo rechaza
+
+    suspend fun eliminar(id: Long) {
+        llamarApi { api.eliminarUsuario(bearer(), id) }
+    }
 }

@@ -1,6 +1,7 @@
 package com.example.appkaiju_grupo10.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +43,7 @@ fun EditarUsuarioScreen(
     val isLoading by editarViewModel.isLoading.collectAsState()
     val errorCarga by editarViewModel.errorCarga.collectAsState()
     val guardando by editarViewModel.guardando.collectAsState()
+    val eliminando by editarViewModel.eliminando.collectAsState()       // NUEVO
     val resultado by editarViewModel.resultado.collectAsState()
     val usuarioActual by viewModel.usuarioActual.collectAsState()
     val context = LocalContext.current
@@ -55,18 +58,20 @@ fun EditarUsuarioScreen(
     }
     var activo by rememberSaveable(usuario?.id) { mutableStateOf(usuario?.activo ?: true) }
 
-    // NUEVO: permisos (uno por interruptor)
+    // Permisos (uno por interruptor)
     var permEntradas by rememberSaveable(usuario?.id) { mutableStateOf(usuario?.permisoEntradas ?: false) }
     var permSalidas by rememberSaveable(usuario?.id) { mutableStateOf(usuario?.permisoSalidas ?: false) }
     var permPrecios by rememberSaveable(usuario?.id) { mutableStateOf(usuario?.permisoPrecios ?: false) }
     var permReportes by rememberSaveable(usuario?.id) { mutableStateOf(usuario?.permisoReportes ?: false) }
 
     var intentoGuardar by rememberSaveable { mutableStateOf(false) }
+    var mostrarConfirmacion by rememberSaveable { mutableStateOf(false) }   // NUEVO: diálogo de eliminar
 
     // ¿El admin está editando su propia cuenta? (se compara el RUT)
     val esSuPropiaCuenta = usuario != null && usuario?.rut == usuarioActual?.rut
     // Un Admin siempre tiene todos los permisos: interruptores encendidos y bloqueados
     val rolEsAdmin = rol == Rol.ADMIN
+    val ocupado = guardando || eliminando
 
     val errorNombre = if (intentoGuardar) validarNombre(nombre) else null
     val errorEmail = if (intentoGuardar) validarEmail(email) else null
@@ -81,13 +86,44 @@ fun EditarUsuarioScreen(
         permReportes = porDefecto.reportes
     }
 
-    // Guardado OK: aviso y volver a la lista
+    // Guardado o eliminado OK: aviso y volver a la lista (la lista se recarga al volver)
     LaunchedEffect(resultado) {
-        if (resultado is ResultadoEdicion.Guardado) {
-            Toast.makeText(context, "Cambios guardados", Toast.LENGTH_SHORT).show()
+        val mensaje = when (resultado) {
+            is ResultadoEdicion.Guardado -> "Cambios guardados"
+            is ResultadoEdicion.Eliminado -> "Usuario eliminado"
+            else -> null
+        }
+        if (mensaje != null) {
+            Toast.makeText(context, mensaje, Toast.LENGTH_SHORT).show()
             editarViewModel.limpiarResultado()
             viewModel.navigateBack()
         }
+    }
+
+    // NUEVO: confirmación antes de eliminar (la acción no se puede deshacer)
+    val u0 = usuario
+    if (mostrarConfirmacion && u0 != null) {
+        AlertDialog(
+            onDismissRequest = { mostrarConfirmacion = false },
+            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+            title = { Text("¿Eliminar usuario?") },
+            text = {
+                Text("Se eliminará la cuenta de ${u0.nombreCompleto}. Esta acción no se puede deshacer. " +
+                        "Si solo quieres impedir que entre, desactiva la cuenta.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        mostrarConfirmacion = false
+                        editarViewModel.eliminar(u0.id)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Eliminar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarConfirmacion = false }) { Text("Cancelar") }
+            }
+        )
     }
 
     Scaffold(
@@ -189,7 +225,7 @@ fun EditarUsuarioScreen(
                             }
                         }
 
-                        // ----- NUEVO: Permisos -----
+                        // ----- Permisos -----
                         Text("Permisos", style = MaterialTheme.typography.titleSmall)
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -264,13 +300,13 @@ fun EditarUsuarioScreen(
 
                         if (esSuPropiaCuenta) {
                             Text(
-                                text = "Es tu propia cuenta: no puedes cambiar tu rol ni desactivarla.",
+                                text = "Es tu propia cuenta: no puedes cambiar tu rol, desactivarla ni eliminarla.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
-                        // ----- Error del servidor -----
+                        // ----- Error del servidor (al guardar o eliminar) -----
                         MensajeAnimado(
                             mensaje = (resultado as? ResultadoEdicion.Error)?.mensaje,
                             esError = true
@@ -296,7 +332,7 @@ fun EditarUsuarioScreen(
                                     )
                                 }
                             },
-                            enabled = !guardando,
+                            enabled = !ocupado,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (guardando) {
@@ -306,6 +342,31 @@ fun EditarUsuarioScreen(
                                 )
                             } else {
                                 Text("Guardar cambios")
+                            }
+                        }
+
+                        //  Eliminar (no aparece en la propia cuenta del admin)
+                        if (!esSuPropiaCuenta) {
+                            OutlinedButton(
+                                onClick = { mostrarConfirmacion = true },
+                                enabled = !ocupado,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (eliminando) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Delete, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Eliminar usuario")
+                                }
                             }
                         }
                     }
