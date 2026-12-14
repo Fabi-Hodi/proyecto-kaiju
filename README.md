@@ -2,35 +2,41 @@
 
 Aplicación Android desarrollada en **Kotlin + Jetpack Compose** para la empresa **Kaiju**, que reemplaza el control manual de inventario (planillas y conteos) por una app que mantiene el stock actualizado, registra cada movimiento con su historial y alerta los productos que hay que reponer.
 
-> Proyecto académico · DSY1105 Desarrollo de Aplicaciones Móviles · Duoc UC · **Grupo 10**
+> Proyecto académico · DSY1105 Desarrollo de Aplicaciones Móviles · Duoc UC · **Grupo 10** · Evaluación Final Transversal
 > Todos los datos utilizados son **ficticios**, como exige el caso.
 
 ---
 
 ## 1. Nombre del proyecto
 **Kaiju – App de inventario** (`AppKaiju_Grupo10`)
-Identificador de la app (applicationId): `cl.duocuc.grupo10.kaiju.inventario`
+Identificador de la app (applicationId): `cl.duocuc.grupo10.kaiju.inventario` · Versión **1.1**
 
 ## 2. Integrantes
 | Integrante | GitHub |
 |---|---|
 | Alonso Valenzuela | [Alonso1-wiz](https://github.com/Alonso1-wiz) |
-| Fabián muñoz | [Fabi-Hodi](https://github.com/Fabi-Hodi) |
+| Fabián Muñoz | [Fabi-Hodi](https://github.com/Fabi-Hodi) |
 
 - **Repositorio de la app:** https://github.com/Fabi-Hodi/proyecto-kaiju
-- **Repositorio del microservicio:** https://github.com/SAFD666/SonidoVivo (rama `alonso/kaiju-auth`)
+- **Repositorio del microservicio:** https://github.com/SAFD666/Backend_SonidoVivo/tree/alonso/kaiju-auth (rama `alonso/kaiju-auth`, paquete `cl.duoc.sonidovivo.kaiju`)
 - **Tablero Trello:** https://trello.com/b/G53MGa8Z/kaiju
 
 ---
 
 ## 3. Funcionalidades
 
-### Usuarios (conectado al microservicio Spring Boot)
-- **Registro de operadores**: nombre, RUT (validado con módulo 11), email, contraseña y rol (Bodega / Ventas / Admin, solo informativo).
+### Usuarios y sesión (microservicio Spring Boot)
+- **Registro de operadores**: nombre, RUT (validado con módulo 11), email y contraseña. Toda cuenta nueva queda con rol **Bodega**.
 - **Inicio de sesión** contra el microservicio, que devuelve un **token JWT**.
-- Los usuarios se guardan en **PostgreSQL (AWS RDS)**, en la tabla `usuario_kaiju`, y sirven desde cualquier dispositivo.
+- **Verificación de sesión**: si un administrador desactiva la cuenta, la app cierra la sesión.
 - Contraseñas protegidas con **BCrypt** en el servidor (nunca se guardan en texto plano).
-- Mensajes de error claros: credenciales incorrectas, RUT o email repetido, sin conexión al servidor.
+- Mensajes de error claros: credenciales incorrectas, RUT o email repetido, cuenta desactivada, sin conexión al servidor.
+
+### Administración (solo rol Admin)
+- **Usuarios**: listar, editar nombre, correo, rol y permisos, activar o desactivar la cuenta y **eliminar** con confirmación.
+- **Productos**: crear, editar, ajustar el stock (queda registrado en el historial) y eliminar.
+- El administrador no puede quitarse su rol, desactivarse ni eliminarse, para que siempre exista uno.
+- Los permisos por usuario se editan y se guardan en el servidor. Aplicarlos en las pantallas del operador queda como mejora futura.
 
 ### Inventario (persistencia local con Room)
 - **Inicio** con categorías (cantidad de productos por categoría) y buscador.
@@ -44,9 +50,9 @@ Identificador de la app (applicationId): `cl.duocuc.grupo10.kaiju.inventario`
 - **Valor del dólar del día** (mindicador.cl) mostrado en el Inventario, con el valor total del inventario y el precio de cada producto en US$. Maneja los estados *cargando*, *error con reintento* y *listo*.
 
 ### Recursos nativos y experiencia de uso
-- **Cámara y galería** para la foto de perfil (permisos en tiempo de ejecución + FileProvider).
+- **Cámara y galería** para la foto de perfil (permiso de cámara en tiempo de ejecución + FileProvider).
 - Perfil con los datos del operador que inició sesión.
-- Diseño **adaptable** (celular y tablet), **modo oscuro**, animaciones y transiciones.
+- Diseño **adaptable** (celular y tablet), **tema oscuro**, animaciones y transiciones.
 
 ---
 
@@ -58,14 +64,27 @@ Identificador de la app (applicationId): `cl.duocuc.grupo10.kaiju.inventario`
 | GET | `https://mindicador.cl/api/dolar` | Valor del dólar observado (banner del Inventario y precios en US$) |
 
 ### Microservicio propio (Spring Boot)
-URL base: `http://<IP_PUBLICA_EC2>:8080`
+URL base: `http://44.219.219.225:8080` (IP elástica, fija)
+
+**Autenticación**
 
 | Método | Endpoint | Body (JSON) | Respuesta |
 |---|---|---|---|
-| POST | `/api/v1/kaiju/auth/registro` | `{ "nombreCompleto", "rut", "email", "password", "rol" }` | **201** con los datos del usuario (sin contraseña) · **400** datos o RUT inválidos · **409** RUT o email repetido |
-| POST | `/api/v1/kaiju/auth/login` | `{ "email", "password" }` | **200** con `accessToken` (JWT), `tokenType`, `expiresIn` y `usuario` · **401** credenciales incorrectas |
+| POST | `/api/v1/kaiju/auth/registro` | `{ "nombreCompleto", "rut", "email", "password" }` | Datos del usuario (sin contraseña) · **400** datos o RUT inválidos · **409** RUT o email repetido |
+| POST | `/api/v1/kaiju/auth/login` | `{ "email", "password" }` | **200** con `accessToken` (JWT), `tokenType`, `expiresIn` y `usuario` · **401** credenciales incorrectas · **403** cuenta desactivada |
+| GET | `/api/v1/kaiju/auth/yo` | — | **200** datos del usuario de la sesión · **401** token inválido o vencido · **403** cuenta desactivada |
 
-Documentación interactiva (Swagger): `http://<IP_PUBLICA_EC2>:8080/swagger-ui.html` → sección **"Kaiju - Autenticación"**.
+**Administración** (requiere `Authorization: Bearer <token>` de un usuario ADMIN)
+
+| Método | Endpoint | Body (JSON) | Respuesta |
+|---|---|---|---|
+| GET | `/api/v1/kaiju/admin/usuarios` | — | **200** lista de usuarios |
+| PUT | `/api/v1/kaiju/admin/usuarios/{id}` | `{ "nombreCompleto", "email", "rol", "activo", "permisoEntradas", "permisoSalidas", "permisoPrecios", "permisoReportes" }` | **200** usuario actualizado · **400** datos inválidos · **404** no existe · **409** email repetido |
+| DELETE | `/api/v1/kaiju/admin/usuarios/{id}` | — | **204** eliminado · **400** si es la propia cuenta · **404** no existe |
+
+Sin token responden **401**, y con un usuario que no es ADMIN, **403**.
+
+Documentación interactiva (Swagger): `http://44.219.219.225:8080/swagger-ui.html`
 
 **Base de datos:** PostgreSQL en AWS RDS, tabla `usuario_kaiju`:
 
@@ -77,6 +96,9 @@ Documentación interactiva (Swagger): `http://<IP_PUBLICA_EC2>:8080/swagger-ui.h
 | `email` | varchar(120) | único, en minúsculas |
 | `password_hash` | varchar(100) | BCrypt |
 | `rol` | varchar(10) | `BODEGA`, `VENTAS` o `ADMIN` |
+| `activo` | boolean | `false` = no puede iniciar sesión |
+| `permiso_entradas`, `permiso_salidas`, `permiso_precios`, `permiso_reportes` | boolean | permisos editables por el administrador |
+| `permisos_definidos` | boolean | indica si ya se asignaron los permisos |
 | `fecha_registro` | timestamp | |
 
 > Los tokens de Kaiju se firman con un destinatario propio (`kaiju-app`), por lo que quedan aislados de los demás usuarios del servidor.
@@ -96,7 +118,7 @@ git checkout alonso/kaiju-auth
 set -a; source .env; set +a
 ./mvnw spring-boot:run
 ```
-Debe aparecer `Started ...Application` y responder Swagger en `http://<IP_PUBLICA_EC2>:8080/swagger-ui.html`.
+Debe aparecer `Started ...Application` y responder Swagger en `http://44.219.219.225:8080/swagger-ui.html`.
 Variables necesarias en `.env` (no incluidas en el repositorio): `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`.
 
 ### 5.2 Ejecutar la app
@@ -105,15 +127,16 @@ Variables necesarias en `.env` (no incluidas en el repositorio): `DB_URL`, `DB_U
    git clone https://github.com/Fabi-Hodi/proyecto-kaiju.git
    ```
 2. Abrirlo en Android Studio y esperar el **Gradle Sync**.
-3. Configurar la **IP pública del EC2** en **dos archivos** (cambia cada vez que se reinicia el laboratorio de AWS):
-   - `app/src/main/java/com/example/appkaiju_grupo10/data/remote/RetrofitClient.kt` → `URL_BACKEND = "http://<IP>:8080/"`
-   - `app/src/main/res/xml/network_security_config.xml` → `<domain>IP</domain>`
-4. Ejecutar con **▶ Run**.
-5. **Registrar un operador** y luego **iniciar sesión**.
+3. Ejecutar con **▶ Run**. La app ya apunta a la IP fija del microservicio.
+4. **Registrar un operador** y luego **iniciar sesión**.
+
+Para usar otro servidor, cambiar la IP en estos dos archivos:
+- `app/src/main/java/com/example/appkaiju_grupo10/data/remote/RetrofitClient.kt`
+- `app/src/main/res/xml/network_security_config.xml`
 
 ### 5.3 Ejecutar las pruebas
 ```bash
-# Pruebas unitarias (Kotest + MockK + coroutines-test): ViewModels, Repositories y reglas del negocio
+# Pruebas unitarias (Kotest + MockK + coroutines-test)
 ./gradlew testDebugUnitTest
 
 # Pruebas de UI (Compose UI Test) - requieren un emulador encendido
@@ -121,32 +144,29 @@ Variables necesarias en `.env` (no incluidas en el repositorio): `DB_URL`, `DB_U
 ```
 | Tipo | Archivos | Cantidad |
 |---|---|---|
-| Unitarias | `ReglasNegocioTest`, `IndicadoresRepositoryTest`, `IndicadoresViewModelTest`, `AuthRepositoryTest`, `LoginViewModelTest` | 24 |
+| Unitarias | `ReglasNegocioTest`, `IndicadoresRepositoryTest`, `IndicadoresViewModelTest` | 18 |
 | UI | `BannerDolarTest`, `TarjetaProductoTest`, `ExampleInstrumentedTest` | 10 |
 
 ### 5.4 Instalar la APK firmada
 1. Copiar `app-release.apk` al celular e instalarla (permitir la instalación desde esa fuente).
-2. La app está registrada en **Android Developer Console** (cuenta de distribución limitada) con su package y la huella SHA-256 de la llave, y el dispositivo de prueba está autorizado.
+2. La app está registrada en **Android Developer Console** (cuenta de distribución limitada) con su package y la huella SHA-256 de la llave.
 
 ---
 
 ## 6. APK firmado y llave (.jks)
 - **APK:** generado en modo **release** desde *Build → Generate Signed App Bundle or APK → APK*.
 - **Llave:** `kaiju-release.jks`, alias `kaiju`, validez de 25 años.
+- **Configuración:** `app/build.gradle.kts` incluye un bloque `signingConfigs` que permite firmar desde Gradle si existe un archivo local `keystore.properties`.
 - **Registro:** package `cl.duocuc.grupo10.kaiju.inventario` con huella SHA-256 en estado *Registered* en Android Developer Console.
-- Las contraseñas de la llave **no se publican** en el repositorio; se entregan al docente por un canal privado.
+- La llave y sus contraseñas **no se publican** en el repositorio.
 
-**Captura del APK firmado:**
-![APK firmado] https://drive.google.com/file/d/1MLz0evqkTbzhGfwex9meG6MSuQAp5NNd/view?usp=sharing,
-https://drive.google.com/file/d/1Oo5uNaSj6SunY3s14gSGk1dn-cWDrq8H/view?usp=sharing,
-https://drive.google.com/file/d/1tB1gCbo8_3Zvaa950f2InmFha3Kd3rb0/view?usp=sharing
+**Capturas del APK firmado:** [captura 1](https://drive.google.com/file/d/1MLz0evqkTbzhGfwex9meG6MSuQAp5NNd/view?usp=sharing) · [captura 2](https://drive.google.com/file/d/1Oo5uNaSj6SunY3s14gSGk1dn-cWDrq8H/view?usp=sharing) · [captura 3](https://drive.google.com/file/d/1tB1gCbo8_3Zvaa950f2InmFha3Kd3rb0/view?usp=sharing)
 
-**Captura de la llave .jks:**
-![Llave jks] https://drive.google.com/file/d/1NAU1wABuW3t51mM1kvh0FPg_cR7hSKl0/view?usp=sharing
+**Captura de la llave .jks:** [ver captura](https://drive.google.com/file/d/1NAU1wABuW3t51mM1kvh0FPg_cR7hSKl0/view?usp=sharing)
 
 ---
 
-## Arquitectura y tecnologías
+## 7. Arquitectura y tecnologías
 | Capa | Tecnología |
 |---|---|
 | Interfaz | Kotlin, Jetpack Compose, Material 3, Navigation Compose |
